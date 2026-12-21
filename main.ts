@@ -69,12 +69,18 @@ let probed = false;
 function score(symbol: string): number | null {
   const h = closes.get(symbol);
   if (h === undefined || h.length < 4) return null;
+  // A missing first bar is recorded as a 0 placeholder; dividing by it would yield
+  // Infinity/NaN, and NaN scores sort unpredictably, so a garbage name could rank
+  // first and get bought. Treat non-positive prices as "no score" instead.
+  const latest = h[h.length - 1]!;
+  if (!(latest > 0)) return null;
   let total = 0;
   let used = 0;
   for (const lookback of LOOKBACKS) {
     const eff = Math.min(lookback, h.length - 1);
-    if (eff >= 3) {
-      total += h[h.length - 1]! / h[h.length - 1 - eff]! - 1;
+    const base = h[h.length - 1 - eff]!;
+    if (eff >= 3 && base > 0) {
+      total += latest / base - 1;
       used++;
     }
   }
@@ -83,12 +89,14 @@ function score(symbol: string): number | null {
   if (h.length >= 10) {
     const from = Math.max(1, h.length - 24);
     const rets: number[] = [];
-    for (let i = from; i < h.length; i++) rets.push(h[i]! / h[i - 1]! - 1);
+    for (let i = from; i < h.length; i++) {
+      if (h[i - 1]! > 0 && h[i]! > 0) rets.push(h[i]! / h[i - 1]! - 1);
+    }
     const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
     const vol = Math.sqrt(rets.reduce((a, r) => a + (r - mean) ** 2, 0) / rets.length) || 0.01;
     blended = blended / (vol / 0.008);
   }
-  return blended;
+  return Number.isFinite(blended) ? blended : null;
 }
 
 /** True when the latest close sits above the symbol's EMA12 trend line. */
